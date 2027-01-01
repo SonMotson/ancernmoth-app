@@ -1,24 +1,28 @@
-# Paramount Trader v2.0 — Yellow Card Monitor
+# Paramount Trader v2.1 — Bybit BTCUSDT Spot Simulator
 
-A standalone, read-only account-monitoring service. Live trading, orders, transfers, settlements, refunds and withdrawals are not implemented.
+A simulation-only research dashboard for testing BTCUSDT spot strategies with public Bybit market data. The default virtual starting balance is **10 USDT**.
 
-## Important product boundary
-Yellow Card's documented API is a business-partner payment and stablecoin infrastructure API, not a general-purpose retail BTC exchange account API. A personal retail Yellow Card account may not be accessible through it. This integration can retrieve only partner resources that Yellow Card authorizes for the issued API key. It does not infer BTC holdings from USDT/USDC balances or fiat payment records.
+## Simulation scope
+- BTCUSDT spot market data from public Bybit V5 endpoints.
+- Long-only strategy research; no leverage, shorting, live orders, deposits, transfers or withdrawals.
+- No API keys or private account endpoints.
+- Virtual equity only. The displayed balance is not a Bybit account balance.
+- Default virtual capital: 10 USDT.
+- Risk per trade is capped at 0.5%; daily loss lock is 1%; trading stops after two consecutive losses.
+- One position at a time; 2R target; stop-first handling for same-candle stop/target collisions.
+- Fees and slippage are applied to both entry and exit.
+- Minimum order notional is enforced. A trade is skipped when the minimum viable size would exceed the risk budget.
+
+## Research and validation
+The dashboard compares four rule-based strategy variants, reports a chronological 70/30 train/test split, and runs fee/slippage stress scenarios on out-of-sample data. Backtest results are exploratory and do not establish a profitable edge. Past performance does not predict future results.
+
+## Run tests
+```sh
+npm test
+```
 
 ## Safety
-- GET-only allowlist enforced server-side.
-- API credentials remain in server environment variables.
-- No trading, order, send, receive, settlement, refund, wallet creation or withdrawal route exists.
-- Production mode is locked until partner approval and deployment review.
-- Sandbox first; API read permission only.
-
-## Official references
-- https://docs.yellowcard.engineering/docs/authentication-api
-- https://docs.yellowcard.engineering/docs/getting-started-api
-- https://docs.yellowcard.engineering/docs/integration-security-guide
-- https://docs.yellowcard.engineering/reference/get-channels
-- https://docs.yellowcard.engineering/reference/list-sends
-- https://docs.yellowcard.engineering/docs/list-collections-guide-api
-
-## Setup
-See `docs/SETUP.md`. Never paste API secrets into chat or commit them to Git.
+- Public market-data endpoints only.
+- No credentials are required or stored.
+- No order, position, account, asset, withdrawal or transfer endpoint is called.
+- Do not add exchange API secrets to the repository or paste them into chat.
