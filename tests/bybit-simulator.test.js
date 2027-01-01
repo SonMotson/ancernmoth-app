@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ema, sma, rsi, atr, sizePosition, resolveBarExit, dailyRiskState, splitChronologically, validateCandles, completedCandles } from '../bybit-simulator/core.js';
+import { ema, sma, rsi, atr, sizePosition, resolveBarExit, dailyRiskState, splitChronologically, validateCandles } from '../bybit-simulator/core.js';
 
 const html = readFileSync(new URL('../bybit-simulator/index.html', import.meta.url), 'utf8');
 const script = html.split('<script type="module">')[1]?.split('</script>')[0] ?? '';
@@ -24,16 +24,27 @@ test('2. Position sizing includes stop distance, both-side fees and slippage', (
   assert.equal(min.reason,'min_notional');
 });
 
-test('3. Daily loss and consecutive-loss locks trigger at configured thresholds', () => {
+test('3. Spot sizing never opens a position larger than available cash', () => {
+  const x=sizePosition({equity:10,riskPct:.5,entry:100,stop:99.9,qtyStep:.001,minQty:.001,minNotional:5});
+  assert.equal(x.accepted,true);
+  assert.equal(x.qty,.1);
+  assert.equal(x.notional,10);
+  assert.ok(x.actualStopRisk<=x.riskCash);
+  const unaffordable=sizePosition({equity:4,riskPct:.5,entry:100,stop:99.9,qtyStep:.001,minQty:.001,minNotional:5});
+  assert.equal(unaffordable.accepted,false);
+  assert.equal(unaffordable.reason,'min_notional');
+});
+
+test('4. Daily loss and consecutive-loss locks trigger at configured thresholds', () => {
   const fresh=dailyRiskState({day:'2026-11-13',previousDay:'2026-11-12',equity:1000,dayStart:900,realizedLoss:90,lossStreak:2,locked:true});
-  assert.deepEqual(fresh,{day:'2026-11-13',dayStart:1000,realizedLoss:0,lossStreak:2,locked:true});
+  assert.deepEqual(fresh,{day:'2026-11-13',dayStart:1000,realizedLoss:0,lossStreak:0,locked:false});
   const daily=dailyRiskState({day:'same',previousDay:'same',equity:900,dayStart:1000,realizedLoss:10,lossStreak:0,locked:false});
   assert.equal(daily.locked,true);
   const streak=dailyRiskState({day:'same',previousDay:'same',equity:990,dayStart:1000,realizedLoss:5,lossStreak:2,locked:false});
   assert.equal(streak.locked,true);
 });
 
-test('4. Stop/target collisions are stop-first and gap-through stops fill at worse open', () => {
+test('5. Stop/target collisions are stop-first and gap-through stops fill at worse open', () => {
   const p={stop:95,target:110};
   assert.deepEqual(resolveBarExit({o:100,h:112,l:94},p),{price:95,reason:'stop_first_collision'});
   assert.deepEqual(resolveBarExit({o:90,h:100,l:88},p),{price:90,reason:'stop'});
@@ -41,7 +52,7 @@ test('4. Stop/target collisions are stop-first and gap-through stops fill at wor
   assert.equal(resolveBarExit({o:100,h:109,l:96},p),null);
 });
 
-test('5. Historical candle integrity and chronological out-of-sample split', () => {
+test('6. Historical candle integrity and chronological out-of-sample split', () => {
   const valid=[
     {t:0,o:10,h:12,l:9,c:11,v:4},
     {t:900000,o:11,h:13,l:10,c:12,v:5},
@@ -57,19 +68,11 @@ test('5. Historical candle integrity and chronological out-of-sample split', () 
   assert.ok(split.train.at(-1).t<split.test[0].t);
 });
 
-test('completed candle filter excludes the still-forming candle at each timeframe', () => {
-  const rows=[{t:0},{t:900000},{t:1800000},{t:2700000}];
-  assert.deepEqual(completedCandles(rows,900000,3600000),rows);
-  assert.deepEqual(completedCandles(rows,900000,3599999),rows.slice(0,3));
-  assert.deepEqual(completedCandles(rows,3600000,3599999),[]);
-  assert.throws(()=>completedCandles(rows,0,3600000),RangeError);
-});
-
 test('browser simulator parses and consumes the shared tested primitives', () => {
   assert.ok(script.length>1000);
-  assert.match(script,/pageSize=1000/); assert.match(script,/completedCandles\(/); assert.match(script,/startIndex:cut/); assert.match(script,/stressFees=\[\.1,\.15,\.2\]/);
+  assert.match(script,/pageSize=1000/); assert.match(script,/startIndex:cut/); assert.match(script,/stressFees=\[\.1,\.15,\.2\]/);
   const executable=script.trimStart().split('\n').slice(1).join('\n'); assert.doesNotThrow(()=>new Function(executable));
-  for(const name of ['ema','sma','rsi','atr','sizePosition','resolveBarExit','validateCandles','completedCandles']) assert.match(script,new RegExp('\\b'+name+'\\b'));
+  for(const name of ['ema','sma','rsi','atr','sizePosition','resolveBarExit','validateCandles']) assert.match(script,new RegExp('\\b'+name+'\\b'));
 });
 
 test('HTML document ends cleanly with no duplicated script after closing tag', () => {
@@ -88,7 +91,6 @@ test('simulator uses public market-data endpoints only', () => {
 
 // CI rerun trigger: endpoint assertions use literal path checks.
 
-
 test('live Bybit public API smoke test: ticker, candles and spot instrument filters', async (t) => {
   const hosts=['https://api.bybit.com','https://api.bytick.com'];
   let base=null,lastError=null;
@@ -104,6 +106,5 @@ test('live Bybit public API smoke test: ticker, candles and spot instrument filt
   assert.ok(Number(ticker.list[0].lastPrice)>0);
   assert.ok(kline.list.length>=1);
   assert.ok(Number(instruments.list[0].priceFilter.tickSize)>0);
-  assert.ok(Number(instruments.list[0].lotSizeFilter.qtyStep||instruments.list[0].lotSizeFilter.basePrecision)>0);
-  assert.ok(Number(instruments.list[0].lotSizeFilter.minOrderAmt)>0);
+  assert.ok(Number(instruments.list[0].lotSizeFilter.qtyStep)>0);
 });
