@@ -22,6 +22,10 @@ test('2. Position sizing includes stop distance, both-side fees and slippage', (
   const min=sizePosition({equity:50,riskPct:.5,entry:100,stop:95,feeRate:.001,slippage:.1,qtyStep:.001,minQty:.001,minNotional:5});
   assert.equal(min.accepted,false);
   assert.equal(min.reason,'min_notional');
+  const ten=sizePosition({equity:10,riskPct:.5,entry:100,stop:95,feeRate:.001,slippage:.1,qtyStep:.001,minQty:.001,minNotional:5});
+  assert.equal(ten.riskCash,.05);
+  assert.equal(ten.accepted,false);
+  assert.equal(ten.reason,'min_notional');
 });
 
 test('3. Daily loss and consecutive-loss locks trigger at configured thresholds', () => {
