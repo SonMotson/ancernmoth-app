@@ -24,7 +24,18 @@ test('2. Position sizing includes stop distance, both-side fees and slippage', (
   assert.equal(min.reason,'min_notional');
 });
 
-test('3. Daily loss and consecutive-loss locks trigger at configured thresholds', () => {
+test('3. Spot sizing never opens a position larger than available cash', () => {
+  const x=sizePosition({equity:10,riskPct:.5,entry:100,stop:99.9,qtyStep:.001,minQty:.001,minNotional:5});
+  assert.equal(x.accepted,true);
+  assert.equal(x.qty,.1);
+  assert.equal(x.notional,10);
+  assert.ok(x.actualStopRisk<=x.riskCash);
+  const unaffordable=sizePosition({equity:4,riskPct:.5,entry:100,stop:99.9,qtyStep:.001,minQty:.001,minNotional:5});
+  assert.equal(unaffordable.accepted,false);
+  assert.equal(unaffordable.reason,'min_notional');
+});
+
+test('4. Daily loss and consecutive-loss locks trigger at configured thresholds', () => {
   const fresh=dailyRiskState({day:'2026-11-13',previousDay:'2026-11-12',equity:1000,dayStart:900,realizedLoss:90,lossStreak:2,locked:true});
   assert.deepEqual(fresh,{day:'2026-11-13',dayStart:1000,realizedLoss:0,lossStreak:0,locked:false});
   const daily=dailyRiskState({day:'same',previousDay:'same',equity:900,dayStart:1000,realizedLoss:10,lossStreak:0,locked:false});
@@ -33,7 +44,7 @@ test('3. Daily loss and consecutive-loss locks trigger at configured thresholds'
   assert.equal(streak.locked,true);
 });
 
-test('4. Stop/target collisions are stop-first and gap-through stops fill at worse open', () => {
+test('5. Stop/target collisions are stop-first and gap-through stops fill at worse open', () => {
   const p={stop:95,target:110};
   assert.deepEqual(resolveBarExit({o:100,h:112,l:94},p),{price:95,reason:'stop_first_collision'});
   assert.deepEqual(resolveBarExit({o:90,h:100,l:88},p),{price:90,reason:'stop'});
@@ -41,7 +52,7 @@ test('4. Stop/target collisions are stop-first and gap-through stops fill at wor
   assert.equal(resolveBarExit({o:100,h:109,l:96},p),null);
 });
 
-test('5. Historical candle integrity and chronological out-of-sample split', () => {
+test('6. Historical candle integrity and chronological out-of-sample split', () => {
   const valid=[
     {t:0,o:10,h:12,l:9,c:11,v:4},
     {t:900000,o:11,h:13,l:10,c:12,v:5},
@@ -79,7 +90,6 @@ test('simulator uses public market-data endpoints only', () => {
 });
 
 // CI rerun trigger: endpoint assertions use literal path checks.
-
 
 test('live Bybit public API smoke test: ticker, candles and spot instrument filters', async (t) => {
   const hosts=['https://api.bybit.com','https://api.bytick.com'];
