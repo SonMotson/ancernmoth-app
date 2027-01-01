@@ -19,7 +19,7 @@
 <div><label for="slippage">Slippage (ticks per side)</label><select id="slippage"><option value="2">2 ticks</option><option value="4">4 ticks stress</option><option value="6">6 ticks severe</option></select></div>
 <div><label for="lookback">15m candles to fetch</label><select id="lookback"><option value="1000">1000 (~10 days)</option><option value="5000">5000 (~52 days)</option><option value="10000">10000 (~104 days)</option></select></div>
 </div><p class="foot">Risk cap: 0.5% maximum. Daily loss lock: 1% of Gaborone-day starting equity. Stop after 2 consecutive losses. One position maximum. Long-only. Target 2R. Minimum notional $5 is enforced conservatively.</p><div class="status" id="status">Ready. Load market data to begin.</div></section>
-<section class="card"><h2>Live setup gate · Strategy B</h2><p class="foot">Completed candles only. Requires 1H EMA50 above EMA200, 4H close above EMA200, 15m EMA20 reclaim, RSI14 cross above 50 and volume above its 20-bar average.</p><div class="status" id="liveSetup">Load market data to evaluate.</div></section>
+<section class="card"><h2>Selected strategy · B conservative multi-timeframe trend</h2><p class="foot">Long-only confirmation: completed 1H EMA50 above EMA200; completed 4H close above EMA200; completed 15m EMA20 reclaim; RSI14 crosses above 50; volume exceeds its 20-bar average. Entry is the next 15m open, stop is below the confirmed pivot/0.75 ATR floor, target is 2R. If the filters or minimum-notional risk check fail, skip the trade.</p></section>
 <section class="card"><h2>Strategy comparison</h2><div class="tablewrap"><table><thead><tr><th>Variant</th><th>Trades</th><th>Win rate</th><th>Net P&amp;L</th><th>Return</th><th>Max DD</th><th>Profit factor</th></tr></thead><tbody id="comparison"><tr><td colspan="7" class="muted">No backtest yet</td></tr></tbody></table></div></section>
 <section class="card"><h2>Chronological out-of-sample validation</h2><p class="foot">70% chronological training window / 30% untouched test window. Indicators may use earlier history for warm-up; trades are only opened and managed inside the test window.</p><div class="tablewrap"><table><thead><tr><th>Variant</th><th>OOS trades</th><th>Net P&amp;L</th><th>Return</th><th>Max DD</th><th>Profit factor</th></tr></thead><tbody id="oos"><tr><td colspan="6" class="muted">No validation yet</td></tr></tbody></table></div></section><section class="card"><h2>Out-of-sample fee / slippage stress matrix</h2><div class="tablewrap"><table><thead><tr><th>Fee / side</th><th>2 ticks</th><th>4 ticks</th><th>6 ticks</th></tr></thead><tbody id="stress"><tr><td colspan="4" class="muted">No stress test yet</td></tr></tbody></table></div></section><section class="card"><h2>Selected strategy details</h2><div class="grid">
 <div><div class="muted">Wins / losses</div><div class="metric" id="wl">—</div></div><div><div class="muted">Average R</div><div class="metric" id="avgR">—</div></div><div><div class="muted">Profit factor</div><div class="metric" id="pf">—</div></div><div><div class="muted">Skipped by risk/minimum size</div><div class="metric" id="skipped">—</div></div>
@@ -57,84 +57,6 @@ const target=entry+2*dist,entryFee=qty*entry*fee;position={entry,stop,target,qty
 }
 if(position)finish(endIndex-1,c[endIndex-1].c,'End of data');
 const wins=trades.filter(t=>t.net>0),losses=trades.filter(t=>t.net<0),grossWin=wins.reduce((s,t)=>s+t.net,0),grossLoss=-losses.reduce((s,t)=>s+t.net,0),net=equity-opts.capital;return{variant,trades,skipped,equity,net,ret:net/opts.capital*100,dd:maxDD*100,winRate:trades.length?wins.length/trades.length*100:0,wins:wins.length,losses:losses.length,pf:grossLoss?grossWin/grossLoss:(grossWin?Infinity:0),avgR:trades.length?trades.reduce((s,t)=>s+t.r,0)/trades.length:0};}
-function renderLiveSetup(){
- const el=$('liveSetup'),c=market.m15.slice(0,-1),h1=market.h1.slice(0,-1),h4=market.h4.slice(0,-1);
- if(c.length<40||h1.length<200||h4.length<200){el.textContent='WAIT · Insufficient completed candle history.';return;}
- const cl=c.map(x=>x.c),e20=ema(cl,20),rr=rsi(cl),vv=sma(c.map(x=>x.v),20),aa=atr(c);
- const h1c=h1.map(x=>x.c),h4c=h4.map(x=>x.c),trend=ema(h1c,50).at(-1)>ema(h1c,200).at(-1),regime=h4c.at(-1)>ema(h4c,200).at(-1);
- const i=c.length-1,p=i-1,checks=[['1H trend',trend],['4H regime',regime],['15m EMA20 reclaim',c[i].c>e20[i]&&c[p].c<=e20[p]],['RSI14 cross',rr[i]>50&&rr[p]<=50],['Volume',c[i].v>vv[i]]],failed=checks.filter(x=>!x[1]).map(x=>x[0]);
- if(failed.length){el.textContent='WAIT · No qualifying long. Failed: '+failed.join(', ')+'. Do not enter.';return;}
- let pivot=null;for(let k=i-3;k>=6;k--){const q=pivotLow(c,k,3,3);if(q!==null){pivot=q;break;}}
- if(pivot===null||aa[i]===null){el.textContent='WAIT · No confirmed stop pivot.';return;}
- const tick=+market.instrument.priceFilter.tickSize,minQty=+market.instrument.lotSizeFilter.minOrderQty,qtyStep=+market.instrument.lotSizeFilter.qtyStep,minNotional=+market.instrument.lotSizeFilter.minOrderAmt||5,fee=+$('fee').value/100,slip=+$('slippage').value*tick,entry=+market.m15.at(-1).o+slip,stop=Math.min(pivot,entry-.75*aa[i]);
- const sizing=sizePosition({equity:Math.max(10,+$('capital').value||10),riskPct:Math.min(.5,Math.max(.1,+$('risk').value||.5)),entry,stop,feeRate:fee,slippage:slip,qtyStep,minQty,minNotional});
- if(!sizing.accepted){el.textContent='WAIT · Order rejected by '+sizing.reason+'; minimum order conflicts with risk cap.';return;}
- el.textContent='QUALIFIED PAPER SETUP · Entry 
- const opts={capital:Math.max(10,+$('capital').value||10),risk:Math.min(.5,Math.max(.1,+$('risk').value||.5)),fee:+$('fee').value,slippage:+$('slippage').value};
- const results=['A','B','C','D'].map(v=>runBacktest(v,opts)),chosen=results.find(x=>x.variant===$('strategy').value),cut=Math.floor(market.m15.length*.7);
- const oos=results.map(x=>runBacktest(x.variant,{...opts,startIndex:cut,endIndex:market.m15.length}));
- $('oos').innerHTML=oos.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- const stressFees=[.1,.15,.2],stressSlips=[2,4,6];
- $('stress').innerHTML=stressFees.map(f=>'<tr><td>'+f.toFixed(2)+'%</td>'+stressSlips.map(sl=>{const x=runBacktest(chosen.variant,{...opts,fee:f,slippage:sl,startIndex:cut,endIndex:market.m15.length});return '<td>'+fmt(x.ret)+'% / '+x.trades.length+' trades</td>';}).join('')+'</tr>').join('');
- $('equity').textContent='$'+fmt(chosen.equity);$('trades').textContent=chosen.trades.length;$('tradeNote').textContent=chosen.wins+' wins · '+chosen.losses+' losses · '+chosen.skipped+' skipped';
- $('return').textContent=fmt(chosen.ret,2)+'%';$('return').className='metric '+(chosen.ret>=0?'good':'bad');$('dd').textContent='Max drawdown: '+fmt(chosen.dd,2)+'%';
- $('wl').textContent=chosen.wins+' / '+chosen.losses;$('avgR').textContent=fmt(chosen.avgR,2)+'R';$('pf').textContent=Number.isFinite(chosen.pf)?fmt(chosen.pf,2):'∞';$('skipped').textContent=chosen.skipped;
- $('comparison').innerHTML=results.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>'+fmt(x.winRate,1)+'%</td><td class="'+(x.net>=0?'good':'bad')+'">$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- $('recent').innerHTML=chosen.trades.slice(-20).reverse().map(t=>'<tr><td>'+new Date(t.t+2*3600000).toISOString().replace('T',' ').slice(0,16)+'</td><td>LONG</td><td>'+fmt(t.entry,1)+'</td><td>'+fmt(t.stop,1)+'</td><td>'+fmt(t.target,1)+'</td><td class="'+(t.net>=0?'good':'bad')+'">$'+fmt(t.net,4)+'</td><td>'+t.reason+'</td></tr>').join('')||'<tr><td colspan="7" class="muted">No qualifying trades in loaded data. This is not evidence of strategy failure or success.</td></tr>';
-}
-$('load').addEventListener('click',async()=>{const b=$('load');b.disabled=true;try{await loadData();renderLiveSetup();render();$('status').textContent='Backtest complete. OOS uses a chronological 70/30 split; stress matrix uses OOS only. Treat results as exploratory, not proof of a profitable edge.';}catch(e){$('status').textContent='Data load failed: '+e.message+'. Try again later; no credentials were used.';}finally{b.disabled=false;}});
-['strategy','capital','risk','fee','slippage'].forEach(id=>$(id).addEventListener('change',()=>{if(market.m15.length){renderLiveSetup();render();}}));
-</script></body></html>
-+fmt(entry,1)+' · Stop 
- const opts={capital:Math.max(10,+$('capital').value||10),risk:Math.min(.5,Math.max(.1,+$('risk').value||.5)),fee:+$('fee').value,slippage:+$('slippage').value};
- const results=['A','B','C','D'].map(v=>runBacktest(v,opts)),chosen=results.find(x=>x.variant===$('strategy').value),cut=Math.floor(market.m15.length*.7);
- const oos=results.map(x=>runBacktest(x.variant,{...opts,startIndex:cut,endIndex:market.m15.length}));
- $('oos').innerHTML=oos.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- const stressFees=[.1,.15,.2],stressSlips=[2,4,6];
- $('stress').innerHTML=stressFees.map(f=>'<tr><td>'+f.toFixed(2)+'%</td>'+stressSlips.map(sl=>{const x=runBacktest(chosen.variant,{...opts,fee:f,slippage:sl,startIndex:cut,endIndex:market.m15.length});return '<td>'+fmt(x.ret)+'% / '+x.trades.length+' trades</td>';}).join('')+'</tr>').join('');
- $('equity').textContent='$'+fmt(chosen.equity);$('trades').textContent=chosen.trades.length;$('tradeNote').textContent=chosen.wins+' wins · '+chosen.losses+' losses · '+chosen.skipped+' skipped';
- $('return').textContent=fmt(chosen.ret,2)+'%';$('return').className='metric '+(chosen.ret>=0?'good':'bad');$('dd').textContent='Max drawdown: '+fmt(chosen.dd,2)+'%';
- $('wl').textContent=chosen.wins+' / '+chosen.losses;$('avgR').textContent=fmt(chosen.avgR,2)+'R';$('pf').textContent=Number.isFinite(chosen.pf)?fmt(chosen.pf,2):'∞';$('skipped').textContent=chosen.skipped;
- $('comparison').innerHTML=results.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>'+fmt(x.winRate,1)+'%</td><td class="'+(x.net>=0?'good':'bad')+'">$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- $('recent').innerHTML=chosen.trades.slice(-20).reverse().map(t=>'<tr><td>'+new Date(t.t+2*3600000).toISOString().replace('T',' ').slice(0,16)+'</td><td>LONG</td><td>'+fmt(t.entry,1)+'</td><td>'+fmt(t.stop,1)+'</td><td>'+fmt(t.target,1)+'</td><td class="'+(t.net>=0?'good':'bad')+'">$'+fmt(t.net,4)+'</td><td>'+t.reason+'</td></tr>').join('')||'<tr><td colspan="7" class="muted">No qualifying trades in loaded data. This is not evidence of strategy failure or success.</td></tr>';
-}
-$('load').addEventListener('click',async()=>{const b=$('load');b.disabled=true;try{await loadData();render();$('status').textContent='Backtest complete. OOS uses a chronological 70/30 split; stress matrix uses OOS only. Treat results as exploratory, not proof of a profitable edge.';}catch(e){$('status').textContent='Data load failed: '+e.message+'. Try again later; no credentials were used.';}finally{b.disabled=false;}});
-['strategy','capital','risk','fee','slippage'].forEach(id=>$(id).addEventListener('change',()=>{if(market.m15.length)render();}));
-</script></body></html>
-+fmt(stop,1)+' · Target 
- const opts={capital:Math.max(10,+$('capital').value||10),risk:Math.min(.5,Math.max(.1,+$('risk').value||.5)),fee:+$('fee').value,slippage:+$('slippage').value};
- const results=['A','B','C','D'].map(v=>runBacktest(v,opts)),chosen=results.find(x=>x.variant===$('strategy').value),cut=Math.floor(market.m15.length*.7);
- const oos=results.map(x=>runBacktest(x.variant,{...opts,startIndex:cut,endIndex:market.m15.length}));
- $('oos').innerHTML=oos.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- const stressFees=[.1,.15,.2],stressSlips=[2,4,6];
- $('stress').innerHTML=stressFees.map(f=>'<tr><td>'+f.toFixed(2)+'%</td>'+stressSlips.map(sl=>{const x=runBacktest(chosen.variant,{...opts,fee:f,slippage:sl,startIndex:cut,endIndex:market.m15.length});return '<td>'+fmt(x.ret)+'% / '+x.trades.length+' trades</td>';}).join('')+'</tr>').join('');
- $('equity').textContent='$'+fmt(chosen.equity);$('trades').textContent=chosen.trades.length;$('tradeNote').textContent=chosen.wins+' wins · '+chosen.losses+' losses · '+chosen.skipped+' skipped';
- $('return').textContent=fmt(chosen.ret,2)+'%';$('return').className='metric '+(chosen.ret>=0?'good':'bad');$('dd').textContent='Max drawdown: '+fmt(chosen.dd,2)+'%';
- $('wl').textContent=chosen.wins+' / '+chosen.losses;$('avgR').textContent=fmt(chosen.avgR,2)+'R';$('pf').textContent=Number.isFinite(chosen.pf)?fmt(chosen.pf,2):'∞';$('skipped').textContent=chosen.skipped;
- $('comparison').innerHTML=results.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>'+fmt(x.winRate,1)+'%</td><td class="'+(x.net>=0?'good':'bad')+'">$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- $('recent').innerHTML=chosen.trades.slice(-20).reverse().map(t=>'<tr><td>'+new Date(t.t+2*3600000).toISOString().replace('T',' ').slice(0,16)+'</td><td>LONG</td><td>'+fmt(t.entry,1)+'</td><td>'+fmt(t.stop,1)+'</td><td>'+fmt(t.target,1)+'</td><td class="'+(t.net>=0?'good':'bad')+'">$'+fmt(t.net,4)+'</td><td>'+t.reason+'</td></tr>').join('')||'<tr><td colspan="7" class="muted">No qualifying trades in loaded data. This is not evidence of strategy failure or success.</td></tr>';
-}
-$('load').addEventListener('click',async()=>{const b=$('load');b.disabled=true;try{await loadData();render();$('status').textContent='Backtest complete. OOS uses a chronological 70/30 split; stress matrix uses OOS only. Treat results as exploratory, not proof of a profitable edge.';}catch(e){$('status').textContent='Data load failed: '+e.message+'. Try again later; no credentials were used.';}finally{b.disabled=false;}});
-['strategy','capital','risk','fee','slippage'].forEach(id=>$(id).addEventListener('change',()=>{if(market.m15.length)render();}));
-</script></body></html>
-+fmt(entry+2*(entry-stop),1)+' · Qty '+sizing.qty+' BTC · Max risk 
- const opts={capital:Math.max(10,+$('capital').value||10),risk:Math.min(.5,Math.max(.1,+$('risk').value||.5)),fee:+$('fee').value,slippage:+$('slippage').value};
- const results=['A','B','C','D'].map(v=>runBacktest(v,opts)),chosen=results.find(x=>x.variant===$('strategy').value),cut=Math.floor(market.m15.length*.7);
- const oos=results.map(x=>runBacktest(x.variant,{...opts,startIndex:cut,endIndex:market.m15.length}));
- $('oos').innerHTML=oos.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- const stressFees=[.1,.15,.2],stressSlips=[2,4,6];
- $('stress').innerHTML=stressFees.map(f=>'<tr><td>'+f.toFixed(2)+'%</td>'+stressSlips.map(sl=>{const x=runBacktest(chosen.variant,{...opts,fee:f,slippage:sl,startIndex:cut,endIndex:market.m15.length});return '<td>'+fmt(x.ret)+'% / '+x.trades.length+' trades</td>';}).join('')+'</tr>').join('');
- $('equity').textContent='$'+fmt(chosen.equity);$('trades').textContent=chosen.trades.length;$('tradeNote').textContent=chosen.wins+' wins · '+chosen.losses+' losses · '+chosen.skipped+' skipped';
- $('return').textContent=fmt(chosen.ret,2)+'%';$('return').className='metric '+(chosen.ret>=0?'good':'bad');$('dd').textContent='Max drawdown: '+fmt(chosen.dd,2)+'%';
- $('wl').textContent=chosen.wins+' / '+chosen.losses;$('avgR').textContent=fmt(chosen.avgR,2)+'R';$('pf').textContent=Number.isFinite(chosen.pf)?fmt(chosen.pf,2):'∞';$('skipped').textContent=chosen.skipped;
- $('comparison').innerHTML=results.map(x=>'<tr><td>'+x.variant+'</td><td>'+x.trades.length+'</td><td>'+fmt(x.winRate,1)+'%</td><td class="'+(x.net>=0?'good':'bad')+'">$'+fmt(x.net)+'</td><td>'+fmt(x.ret)+'%</td><td>'+fmt(x.dd)+'%</td><td>'+(Number.isFinite(x.pf)?fmt(x.pf):'∞')+'</td></tr>').join('');
- $('recent').innerHTML=chosen.trades.slice(-20).reverse().map(t=>'<tr><td>'+new Date(t.t+2*3600000).toISOString().replace('T',' ').slice(0,16)+'</td><td>LONG</td><td>'+fmt(t.entry,1)+'</td><td>'+fmt(t.stop,1)+'</td><td>'+fmt(t.target,1)+'</td><td class="'+(t.net>=0?'good':'bad')+'">$'+fmt(t.net,4)+'</td><td>'+t.reason+'</td></tr>').join('')||'<tr><td colspan="7" class="muted">No qualifying trades in loaded data. This is not evidence of strategy failure or success.</td></tr>';
-}
-$('load').addEventListener('click',async()=>{const b=$('load');b.disabled=true;try{await loadData();render();$('status').textContent='Backtest complete. OOS uses a chronological 70/30 split; stress matrix uses OOS only. Treat results as exploratory, not proof of a profitable edge.';}catch(e){$('status').textContent='Data load failed: '+e.message+'. Try again later; no credentials were used.';}finally{b.disabled=false;}});
-['strategy','capital','risk','fee','slippage'].forEach(id=>$(id).addEventListener('change',()=>{if(market.m15.length)render();}));
-</script></body></html>
-+fmt(sizing.riskCash,2)+'.';
-}
 function render(){
  const opts={capital:Math.max(10,+$('capital').value||10),risk:Math.min(.5,Math.max(.1,+$('risk').value||.5)),fee:+$('fee').value,slippage:+$('slippage').value};
  const results=['A','B','C','D'].map(v=>runBacktest(v,opts)),chosen=results.find(x=>x.variant===$('strategy').value),cut=Math.floor(market.m15.length*.7);
