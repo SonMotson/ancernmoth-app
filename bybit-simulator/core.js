@@ -31,14 +31,17 @@ export function atr(candles, period=14) {
 }
 export function sizePosition({equity,riskPct,entry,stop,feeRate=0,slippage=0,qtyStep,minQty=0,minNotional=0}) {
   const distance=entry-stop;
-  if (![equity,riskPct,entry,stop,feeRate,slippage,qtyStep].every(Number.isFinite) || distance<=0 || qtyStep<=0) throw new RangeError('invalid sizing inputs');
+  if (![equity,riskPct,entry,stop,feeRate,slippage,qtyStep].every(Number.isFinite) || equity<=0 || entry<=0 || distance<=0 || qtyStep<=0) throw new RangeError('invalid sizing inputs');
   const riskCash=equity*riskPct/100;
   const unitRisk=distance+2*slippage+feeRate*(entry+stop);
-  const qty=Math.floor((riskCash/unitRisk)/qtyStep+1e-10)*qtyStep;
+  const riskQty=Math.floor((riskCash/unitRisk)/qtyStep+1e-10)*qtyStep;
+  // Spot-only safeguard: never simulate a position larger than available cash.
+  const affordableQty=Math.floor((equity/entry)/qtyStep+1e-10)*qtyStep;
+  const qty=Math.min(riskQty,affordableQty);
   const notional=qty*entry;
   const actualStopRisk=qty*unitRisk;
-  const accepted=qty>=minQty && notional>=minNotional && actualStopRisk<=riskCash+1e-9;
-  return {qty:accepted?qty:0,notional:accepted?notional:0,riskCash,unitRisk,actualStopRisk:accepted?actualStopRisk:0,accepted,reason:accepted?null:(qty<minQty?'min_qty':notional<minNotional?'min_notional':'risk_limit')};
+  const accepted=qty>=minQty && notional>=minNotional && actualStopRisk<=riskCash+1e-9 && notional<=equity+1e-9;
+  return {qty:accepted?qty:0,notional:accepted?notional:0,riskCash,unitRisk,actualStopRisk:accepted?actualStopRisk:0,accepted,reason:accepted?null:(qty<minQty?'min_qty':notional<minNotional?'min_notional':notional>equity?'insufficient_spot_cash':'risk_limit')};
 }
 export function resolveBarExit(bar, position) {
   const stopHit=bar.l<=position.stop, targetHit=bar.h>=position.target;
@@ -46,13 +49,8 @@ export function resolveBarExit(bar, position) {
   return stopHit?{price:bar.o<position.stop?bar.o:position.stop,reason:targetHit?'stop_first_collision':'stop'}:{price:position.target,reason:'target'};
 }
 export function dailyRiskState({day,previousDay,equity,dayStart,realizedLoss,lossStreak,locked}) {
-  if(day!==previousDay)return {day,dayStart:equity,realizedLoss:0,lossStreak,locked:lossStreak>=2};
+  if(day!==previousDay)return {day,dayStart:equity,realizedLoss:0,lossStreak:0,locked:false};
   return {...arguments[0],locked:locked||realizedLoss>=dayStart*.01||lossStreak>=2};
-}
-
-export function completedCandles(rows, intervalMs, now=Date.now()) {
-  if (!Number.isFinite(intervalMs) || intervalMs<=0 || !Number.isFinite(now)) throw new RangeError('invalid candle completion inputs');
-  return rows.filter(c=>Number.isFinite(c.t) && c.t+intervalMs<=now);
 }
 export function splitChronologically(rows, trainFraction=.7) {
   if(!Number.isFinite(trainFraction)||trainFraction<=0||trainFraction>=1)throw new RangeError('trainFraction must be between 0 and 1');
