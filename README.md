@@ -26,3 +26,13 @@ npm test
 - No credentials are required or stored.
 - No order, position, account, asset, withdrawal or transfer endpoint is called.
 - Do not add exchange API secrets to the repository or paste them into chat.
+
+## Open the simulator in a browser
+
+The simulator is a static browser application. It must be served as a webpage; opening `index.html` in GitHub's file editor displays source code and does not run it.
+
+GitHub Pages deployment is configured through `.github/workflows/deploy-pages.yml`. On the first setup, open **Repository Settings → Pages → Build and deployment → Source**, select **GitHub Actions**, and save. The workflow then publishes the contents of `bybit-simulator/` at:
+
+https://sonmotson.github.io/ancernmoth-app/
+
+After a deployment completes, open that Pages URL in Chrome. Do not open the source-code view or the raw file URL.
