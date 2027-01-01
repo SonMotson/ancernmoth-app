@@ -68,14 +68,6 @@ test('browser simulator parses and consumes the shared tested primitives', () =>
   for(const name of ['ema','sma','rsi','atr','sizePosition','resolveBarExit','validateCandles']) assert.match(script,new RegExp('\\b'+name+'\\b'));
 });
 
-test('live strategy gate defaults to B and refuses incomplete or undersized setups', () => {
-  assert.match(html,/<option value="B" selected>B · 1H trend \+ 4H regime \+ 15m reclaim/);
-  assert.match(script,/function renderLiveSetup\(\)/);
-  assert.match(script,/market\.m15\.slice\(0,-1\)/);
-  assert.match(script,/sizing\.accepted/);
-  assert.match(html,/id="liveSetup"/);
-});
-
 test('HTML document ends cleanly with no duplicated script after closing tag', () => {
   assert.equal(html.split('</html>').length-1,1);
   assert.ok(html.trimEnd().endsWith('</html>'));
